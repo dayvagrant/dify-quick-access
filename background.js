@@ -22,6 +22,7 @@ function selectArea(tabId) {
       root.append(style, ov, box);
       document.documentElement.appendChild(host);
       let sx = 0, sy = 0, active = false;
+      const done = (v) => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); window.removeEventListener("keydown", key); host.remove(); resolve(v); };
       const move = (e) => {
         if (!active) return;
         const x = Math.min(sx, e.clientX), y = Math.min(sy, e.clientY);
@@ -32,10 +33,9 @@ function selectArea(tabId) {
         if (!active) return; active = false;
         const x = Math.min(sx, e.clientX), y = Math.min(sy, e.clientY);
         const w = Math.abs(e.clientX - sx), h = Math.abs(e.clientY - sy);
-        host.remove();
-        resolve(w > 4 && h > 4 ? { x, y, w, h, dpr: devicePixelRatio } : null);
+        done(w > 4 && h > 4 ? { x, y, w, h, dpr: window.devicePixelRatio || 1 } : null);
       };
-      const key = (e) => { if (e.key === "Escape") { host.remove(); resolve(null); } };
+      const key = (e) => { if (e.key === "Escape") done(null); };
       ov.addEventListener("mousedown", (e) => { active = true; sx = e.clientX; sy = e.clientY; box.style.display = "block"; });
       window.addEventListener("mousemove", move);
       window.addEventListener("mouseup", up);
@@ -47,17 +47,20 @@ function selectArea(tabId) {
 function cropDataUrl(dataUrl, sel) {
   return fetch(dataUrl).then((r) => r.blob()).then((b) => createImageBitmap(b)).then((bmp) => {
     const dpr = sel.dpr || 1;
-    const w = Math.max(1, Math.round(sel.w * dpr));
-    const h = Math.max(1, Math.round(sel.h * dpr));
+    const w = Number.isFinite(sel.w * dpr) ? Math.max(1, Math.round(sel.w * dpr)) : bmp.width;
+    const h = Number.isFinite(sel.h * dpr) ? Math.max(1, Math.round(sel.h * dpr)) : bmp.height;
+    const sx = Math.min(Math.max(0, Math.round(sel.x * dpr)), bmp.width - 1);
+    const sy = Math.min(Math.max(0, Math.round(sel.y * dpr)), bmp.height - 1);
     const c = new OffscreenCanvas(w, h);
-    c.getContext("2d").drawImage(bmp, sel.x * dpr, sel.y * dpr, w, h, 0, 0, w, h);
+    c.getContext("2d").drawImage(bmp, sx, sy, Math.min(w, bmp.width - sx), Math.min(h, bmp.height - sy), 0, 0, w, h);
     return c.convertToBlob({ type: "image/png" }).then((bb) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bb); }));
   });
 }
 
 async function handleScreenshot() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const sel = await selectArea(tab.id);
+  const [inj] = await selectArea(tab.id);
+  const sel = inj && inj.result;
   if (!sel) return { cancelled: true };
   const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
   return { dataUrl: await cropDataUrl(dataUrl, sel) };
