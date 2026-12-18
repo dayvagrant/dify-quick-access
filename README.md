@@ -23,7 +23,7 @@ Click the toolbar icon → ⚙ and set:
 
 | Field | Meaning |
 |---|---|
-| Host | Dify API base, e.g. `http://192.168.0.100/v1` |
+| Host | Dify API base, e.g. `https://api.dify.ai/v1` |
 | API key | App key, e.g. `app-…` |
 | Mode | `streaming` (default) or `blocking` |
 | user | Stable user id for Dify |
@@ -32,7 +32,7 @@ Or import a JSON file (see `settings.example.json`):
 
 ```json
 {
-  "host": "http://192.168.0.100/v1",
+  "host": "https://api.dify.ai/v1",
   "apiKey": "app-your-key-here",
   "responseMode": "streaming",
   "userId": "you"
