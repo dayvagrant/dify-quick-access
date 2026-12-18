@@ -1,0 +1,9 @@
+{
+  "name": "dify-quick-access",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Chrome MV3 extension for sending page content to a Dify app",
+  "scripts": {
+    "test": "node --test tests/lib.test.js"
+  }
+}

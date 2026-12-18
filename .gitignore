@@ -1,3 +1,4 @@
 .DS_Store
+node_modules/
 dify-send-settings.json
 dify-quick-access-settings.json

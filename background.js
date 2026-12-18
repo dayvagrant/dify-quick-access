@@ -4,8 +4,6 @@ const DEFAULTS = {
   responseMode: "streaming",
   userId: ""
 };
-function normHost(h) { return h.replace(/\/+$/, ""); }
-function apiBase(h) { const b = normHost(h); return /\/v1$/.test(b) ? b : b + "/v1"; }
 
 function selectArea(tabId) {
   return chrome.scripting.executeScript({
@@ -22,7 +20,13 @@ function selectArea(tabId) {
       root.append(style, ov, box);
       document.documentElement.appendChild(host);
       let sx = 0, sy = 0, active = false;
-      const done = (v) => { window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); window.removeEventListener("keydown", key); host.remove(); resolve(v); };
+      const done = (v) => {
+        window.removeEventListener("mousemove", move);
+        window.removeEventListener("mouseup", up);
+        window.removeEventListener("keydown", key);
+        host.remove();
+        resolve(v);
+      };
       const move = (e) => {
         if (!active) return;
         const x = Math.min(sx, e.clientX), y = Math.min(sy, e.clientY);
@@ -30,7 +34,8 @@ function selectArea(tabId) {
         box.style.width = Math.abs(e.clientX - sx) + "px"; box.style.height = Math.abs(e.clientY - sy) + "px";
       };
       const up = (e) => {
-        if (!active) return; active = false;
+        if (!active) return;
+        active = false;
         const x = Math.min(sx, e.clientX), y = Math.min(sy, e.clientY);
         const w = Math.abs(e.clientX - sx), h = Math.abs(e.clientY - sy);
         done(w > 4 && h > 4 ? { x, y, w, h, dpr: window.devicePixelRatio || 1 } : null);
@@ -53,12 +58,17 @@ function cropDataUrl(dataUrl, sel) {
     const sy = Math.min(Math.max(0, Math.round(sel.y * dpr)), bmp.height - 1);
     const c = new OffscreenCanvas(w, h);
     c.getContext("2d").drawImage(bmp, sx, sy, Math.min(w, bmp.width - sx), Math.min(h, bmp.height - sy), 0, 0, w, h);
-    return c.convertToBlob({ type: "image/png" }).then((bb) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bb); }));
+    return c.convertToBlob({ type: "image/png" }).then((bb) => new Promise((res) => {
+      const fr = new FileReader();
+      fr.onload = () => res(fr.result);
+      fr.readAsDataURL(bb);
+    }));
   });
 }
 
 async function handleScreenshot() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return { error: "no active tab" };
   const [inj] = await selectArea(tab.id);
   const sel = inj && inj.result;
   if (!sel) return { cancelled: true };
@@ -73,25 +83,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 });
 
+// Click the toolbar icon to toggle the floating panel on the active tab.
 chrome.action.onClicked.addListener((tab) => {
-  chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["panel.js"] });
+  chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["lib.js", "panel.js"] })
+    .catch(() => { /* chrome:// and Web Store pages cannot be scripted */ });
 });
 
-// Браузер сам проставляет Authorization к каждому запросу на /v1/ (fetch/XHR его теряют).
+// Reinforce Authorization for requests where the browser drops custom headers.
 async function syncAuthRule() {
-  const s = await chrome.storage.sync.get(DEFAULTS);
+  const s = await chrome.storage.local.get(DEFAULTS);
   const key = s.apiKey;
-  if (!key) { await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1] }); return; }
+  if (!key) {
+    await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [1] });
+    return;
+  }
   await chrome.declarativeNetRequest.updateSessionRules({
     removeRuleIds: [1],
     addRules: [{
-      id: 1, priority: 1,
+      id: 1,
+      priority: 1,
       action: { type: "modifyHeaders", requestHeaders: [{ header: "Authorization", operation: "set", value: "Bearer " + key }] },
       condition: { urlFilter: "/v1/", resourceTypes: ["xmlhttprequest"] }
     }]
   });
 }
-chrome.runtime.onStartup.addListener(syncAuthRule);
-chrome.runtime.onInstalled.addListener(syncAuthRule);
-chrome.storage.onChanged.addListener(syncAuthRule);
-syncAuthRule();
+
+chrome.runtime.onStartup.addListener(() => { syncAuthRule().catch(() => {}); });
+chrome.runtime.onInstalled.addListener(() => { syncAuthRule().catch(() => {}); });
+chrome.storage.onChanged.addListener((changes, area) => { if (area === "local") syncAuthRule().catch(() => {}); });
+syncAuthRule().catch(() => {});
