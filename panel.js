@@ -9,7 +9,7 @@
       settings: "Настройки", history: "История", host: "Хост", apiKey: "API-ключ", mode: "Режим", user: "user",
       save: "Сохранить", test: "Тест", send: "Отправить", newDialog: "Новый диалог", clearHistory: "Сбросить историю",
       import: "Импорт", export: "Экспорт", lang: "Язык",
-      sel: "Выделение", form: "Форма", shot: "Скриншот области",
+      sel: "Выделение", shot: "Скриншот области", emptyAns: "Пустой ответ от модели.",
       selected: "Выбрано", sent: "Отправлено", empty: "Пусто: нечего отправлять.", sending: "Отправка…", done: "Готово.",
       shotSelect: "Скриншот: выделение области…", shotNone: "Скриншот не выбран.", shotUp: "Скриншот: загрузка…", shotSent: "Отправлено: скриншот области",
       testRun: "Тест…", testOk: "Тест: OK", saved: "Сохранено.", noCreds: "Укажи хост и API-ключ в настройках.",
@@ -19,7 +19,7 @@
       settings: "Settings", history: "History", host: "Host", apiKey: "API key", mode: "Mode", user: "user",
       save: "Save", test: "Test", send: "Send", newDialog: "New dialog", clearHistory: "Clear history",
       import: "Import", export: "Export", lang: "Language",
-      sel: "Selection", form: "Form", shot: "Screenshot area",
+      sel: "Selection", shot: "Screenshot area", emptyAns: "Empty answer from the model.",
       selected: "Selected", sent: "Sent", empty: "Empty: nothing to send.", sending: "Sending…", done: "Done.",
       shotSelect: "Screenshot: select area…", shotNone: "Screenshot not selected.", shotUp: "Screenshot: uploading…", shotSent: "Sent: screenshot area",
       testRun: "Test…", testOk: "Test: OK", saved: "Saved.", noCreds: "Set host and API key in settings.",
@@ -51,25 +51,27 @@
       .iconbtn{background:none;border:0;color:#fff;cursor:pointer;font-size:15px;opacity:.8;line-height:1;border-radius:8px;padding:3px 5px}
       .iconbtn:hover{opacity:1}
       .iconbtn.on{opacity:1;background:rgba(255,255,255,.18)}
-      .fold{display:none;margin-bottom:8px}
+      .fold{display:none;margin-bottom:10px}
       .fold.open{display:block}
-      .fold label{font-size:12px;opacity:.9;display:block;margin:10px 0 4px}
-      .fold input,.fold select{margin-bottom:2px}
+      .fold label{font-size:12px;opacity:.9;display:block;margin:0 0 4px}
+      .fold input,.fold select{margin-bottom:10px}
+      .fold .row{margin-bottom:10px}
+      .fold .row:last-child{margin-bottom:2px}
       .src{display:flex;gap:6px;margin-bottom:10px}
       .src button{flex:1;font-size:15px;padding:7px 0;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:12px}
       .src button.on{background:rgba(255,255,255,.24);border-color:rgba(255,255,255,.45)}
-      textarea,input,select{width:100%;box-sizing:border-box;background:rgba(255,255,255,.10);
+      input,select{width:100%;box-sizing:border-box;background:rgba(255,255,255,.10);
         border:1px solid rgba(255,255,255,.18);border-radius:10px;color:#fff;padding:8px;font-size:13px}
-      textarea{min-height:50px;margin-bottom:8px}
       .row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
       .row button{flex:1}
       button{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);color:#fff;
         border-radius:12px;padding:8px 12px;cursor:pointer;backdrop-filter:blur(6px);font-size:13px}
       button:hover{background:rgba(255,255,255,.26)}
-      #out{white-space:pre-wrap;background:rgba(255,255,255,.07);border-radius:12px;padding:10px;max-height:150px;overflow:auto;display:none;margin-bottom:6px}
+      #out{white-space:pre-wrap;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px;max-height:180px;overflow:auto;display:none;margin-bottom:6px}
       #status{font-size:11px;opacity:.75;margin-top:4px}
       #hist{max-height:160px;overflow:auto}
       .hitem{border-top:1px solid rgba(255,255,255,.14);padding:6px 4px;font-size:12px;cursor:pointer;border-radius:8px}
+      .hitem:first-child{border-top:0}
       .hitem:hover{background:rgba(255,255,255,.08)}
       .hitem .t{font-size:10px;opacity:.5}
     </style>
@@ -93,7 +95,6 @@
         <button data-src="selection" class="on" title="">✂️</button>
         <button data-src="screenshot" title="">📸</button>
       </div>
-      <textarea id="custom" style="display:none"></textarea>
       <div class="row"><button id="send"></button><button id="reset"></button></div>
       <div id="out"></div><div id="status"></div>
       <div class="fold" id="history"><div class="row"><button id="clearhist"></button></div><div id="hist"></div></div>
@@ -156,30 +157,49 @@
     }
   };
 
-  async function sendQuery(s, query, files) {
+  function sseParser(onChunk) {
+    const p = { answer: "", conv: "", error: null, buf: "" };
+    p.feed = (chunk) => {
+      p.buf += chunk;
+      let i;
+      while ((i = p.buf.indexOf("\n")) >= 0) {
+        const line = p.buf.slice(0, i).trim(); p.buf = p.buf.slice(i + 1);
+        if (!line.startsWith("data:")) continue;
+        try {
+          const j = JSON.parse(line.slice(5));
+          if (j.conversation_id) p.conv = j.conversation_id;
+          if (j.event === "error") p.error = j.message || JSON.stringify(j);
+          if (j.answer && (!j.event || j.event === "message" || j.event === "agent_message")) p.answer += j.answer;
+        } catch {}
+      }
+      if (onChunk) onChunk(p);
+      return p;
+    };
+    return p;
+  }
+
+  async function sendQuery(s, query, files, onChunk) {
     if (!s.host || !s.apiKey) throw new Error(t("noCreds"));
     const url = apiBase(s.host) + "/chat-messages";
     const headers = { "Authorization": "***" + s.apiKey, "Content-Type": "application/json" };
     const mk = (m) => JSON.stringify({ query, inputs: {}, response_mode: m, conversation_id: convId, user: s.userId, files });
     let mode = s.responseMode;
-    let r = await xhr(url, headers, mk(mode));
-    if (r.status >= 400 && mode === "blocking" && /blocking/i.test(r.text)) { mode = "streaming"; r = await xhr(url, headers, mk(mode)); }
+    const p = sseParser(onChunk);
+    let r = await xhr(url, headers, mk(mode), onChunk ? (c) => p.feed(c) : null);
+    if (r.status >= 400 && mode === "blocking" && /blocking/i.test(r.text)) { mode = "streaming"; r = await xhr(url, headers, mk(mode), onChunk ? (c) => p.feed(c) : null); }
     if (r.status >= 400) throw new Error("HTTP " + r.status + ": " + r.text);
-    let answer = "", conv = ""; let buf = r.text; let i;
-    while ((i = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
-      if (!line.startsWith("data:")) continue;
-      try { const j = JSON.parse(line.slice(5)); if (j.conversation_id) conv = j.conversation_id; if (j.answer && (!j.event || j.event === "message" || j.event === "agent_message")) answer += j.answer; } catch {}
-    }
-    if (conv) convId = conv;
-    return answer;
+    if (/^\s*\{/.test(r.text)) {
+      try { const j = JSON.parse(r.text); if (j.answer) p.answer = j.answer; if (j.conversation_id) p.conv = j.conversation_id; if (j.error && !p.answer) p.error = j.error.message || JSON.stringify(j.error); } catch {}
+    } else if (!onChunk) p.feed(r.text);
+    if (p.conv) convId = p.conv;
+    if (p.error && !p.answer) throw new Error(p.error);
+    return p.answer;
   }
 
   async function send() {
     const s = await getSettings();
     const source = curSrc();
     if (source === "screenshot") {
-      const prompt = ($("#custom").value || "").trim();
       setMeta(t("shotSelect"));
       const cap = await chrome.runtime.sendMessage({ type: "screenshot" });
       if (cap?.cancelled) { setMeta(t("shotNone")); return; }
@@ -192,17 +212,18 @@
       if (up.status >= 400) throw new Error("upload HTTP " + up.status + ": " + up.text);
       const fileId = JSON.parse(up.text).id;
       setMeta(t("shotSent"));
-      const answer = strip(await sendQuery(s, prompt || "[screenshot]", [{ type: "image", transfer_method: "local_file", upload_file_id: fileId }]));
-      $("#out").style.display = "block"; $("#out").textContent = answer;
-      await addMsg(prompt || "[screenshot]", answer); $("#status").textContent = t("done");
+      $("#out").style.display = "block"; $("#out").textContent = ""; $("#status").textContent = t("sending");
+      const answer = strip(await sendQuery(s, "[screenshot]", [{ type: "image", transfer_method: "local_file", upload_file_id: fileId }], (p) => { $("#out").textContent = strip(p.answer); }));
+      $("#out").textContent = answer || t("emptyAns");
+      await addMsg(t("shot"), answer); $("#status").textContent = t("done");
       return;
     }
     const query = (window.getSelection().toString() || "").trim();
     if (!query) { setMeta(t("empty")); return; }
     $("#out").style.display = "block"; $("#out").textContent = ""; $("#status").textContent = t("sending");
     setMeta(`${t("sent")}: ${t({ selection: "sel", screenshot: "shot" }[source])}, ${query.length}`);
-    const answer = strip(await sendQuery(s, query, []));
-    $("#out").textContent = answer; $("#status").textContent = t("done");
+    const answer = strip(await sendQuery(s, query, [], (p) => { $("#out").textContent = strip(p.answer); }));
+    $("#out").textContent = answer || t("emptyAns"); $("#status").textContent = t("done");
     await addMsg(query, answer);
   }
 
@@ -244,7 +265,6 @@
   root.querySelectorAll("#srcbtns button").forEach((b) => b.onclick = () => {
     root.querySelectorAll("#srcbtns button").forEach((x) => x.classList.toggle("on", x === b));
     const v = b.dataset.src;
-    $("#custom").style.display = (v === "screenshot") ? "block" : "none";
     setMeta(t("selected") + ": " + t({ selection: "sel", screenshot: "shot" }[v]));
   });
 
