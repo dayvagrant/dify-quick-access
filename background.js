@@ -46,8 +46,11 @@ function selectArea(tabId) {
 
 function cropDataUrl(dataUrl, sel) {
   return fetch(dataUrl).then((r) => r.blob()).then((b) => createImageBitmap(b)).then((bmp) => {
-    const c = new OffscreenCanvas(Math.round(sel.w * sel.dpr), Math.round(sel.h * sel.dpr));
-    c.getContext("2d").drawImage(bmp, sel.x * sel.dpr, sel.y * sel.dpr, c.width, c.height, 0, 0, c.width, c.height);
+    const dpr = sel.dpr || 1;
+    const w = Math.max(1, Math.round(sel.w * dpr));
+    const h = Math.max(1, Math.round(sel.h * dpr));
+    const c = new OffscreenCanvas(w, h);
+    c.getContext("2d").drawImage(bmp, sel.x * dpr, sel.y * dpr, w, h, 0, 0, w, h);
     return c.convertToBlob({ type: "image/png" }).then((bb) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bb); }));
   });
 }
