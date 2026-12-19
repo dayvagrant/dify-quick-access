@@ -5,12 +5,13 @@
 
   const { apiBase, stripThinking: strip, createSSEParser, parseBlockingJSON } = globalThis.DQALib;
 
-  const DEFAULTS = { host: "", apiKey: "", responseMode: "streaming", userId: "", lang: "" };
+  const DEFAULTS = { host: "", apiKey: "", responseMode: "streaming", userId: "", lang: "", theme: "" };
   const I18N = {
     ru: {
       settings: "Настройки", history: "История", host: "Хост", apiKey: "API-ключ", mode: "Режим", user: "user",
       save: "Сохранить", test: "Тест", send: "Отправить", newDialog: "Новый диалог", clearHistory: "Сбросить историю",
       import: "Импорт", export: "Экспорт", lang: "Язык", stop: "Стоп",
+      lightTheme: "Светлая тема", darkTheme: "Тёмная тема", connection: "Подключение", actions: "Действия",
       sel: "Выделение", shot: "Скриншот области", emptyAns: "Пустой ответ от модели.",
       selected: "Выбрано", sent: "Отправлено", empty: "Пусто: нечего отправлять.", sending: "Отправка…", done: "Готово.",
       shotSelect: "Скриншот: выделение области…", shotNone: "Скриншот не выбран.", shotUp: "Скриншот: загрузка…", shotSent: "Отправлено: скриншот области",
@@ -22,6 +23,7 @@
       settings: "Settings", history: "History", host: "Host", apiKey: "API key", mode: "Mode", user: "user",
       save: "Save", test: "Test", send: "Send", newDialog: "New dialog", clearHistory: "Clear history",
       import: "Import", export: "Export", lang: "Language", stop: "Stop",
+      lightTheme: "Light theme", darkTheme: "Dark theme", connection: "Connection", actions: "Actions",
       sel: "Selection", shot: "Screenshot area", emptyAns: "Empty answer from the model.",
       selected: "Selected", sent: "Sent", empty: "Empty: nothing to send.", sending: "Sending…", done: "Done.",
       shotSelect: "Screenshot: select area…", shotNone: "Screenshot not selected.", shotUp: "Screenshot: uploading…", shotSent: "Sent: screenshot area",
@@ -35,7 +37,9 @@
   let convId = "";
   let curDlg = null;
   let lang = (navigator.language || "ru").startsWith("ru") ? "ru" : "en";
+  let theme = "";
   let activeXHR = null;
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
   const t = (k) => I18N[lang][k] || k;
 
   const host = document.createElement("div");
@@ -43,59 +47,81 @@
   const root = host.attachShadow({ mode: "closed" });
   root.innerHTML = `
     <style>
-      .wrap{position:fixed;top:14px;right:14px;width:340px;max-height:82vh;overflow:auto;color:#fff;
+      .wrap{position:fixed;top:14px;right:14px;width:340px;max-height:82vh;overflow:auto;
         font:13px/1.45 -apple-system,system-ui,sans-serif;
-        background:linear-gradient(160deg,rgba(255,255,255,.14),rgba(255,255,255,.05));
+        --text:#172033;--muted:rgba(23,32,51,.58);--panel:linear-gradient(160deg,rgba(255,255,255,.82),rgba(255,255,255,.62));
+        --border:rgba(23,32,51,.16);--field:rgba(255,255,255,.68);--field-border:rgba(23,32,51,.18);
+        --btn:rgba(255,255,255,.62);--btn-hover:rgba(255,255,255,.92);--out:rgba(255,255,255,.48);
+        --group:rgba(255,255,255,.38);--active:#2563eb;--active-bg:rgba(37,99,235,.14);--active-ring:rgba(37,99,235,.22);
+        --shadow:0 12px 40px rgba(23,32,51,.18),inset 0 1px 0 rgba(255,255,255,.75);
+        color:var(--text);background:var(--panel);
         backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);
-        border:1px solid rgba(255,255,255,.28);border-radius:22px;padding:14px 14px 16px;box-sizing:border-box;
-        box-shadow:0 12px 40px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.35);z-index:2147483647}
-      .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-      .head b{font-size:14px;letter-spacing:.2px}
-      .head span{display:flex;gap:10px}
-      #meta{font-size:11px;opacity:.75;margin:0 0 8px}
-      .iconbtn{background:none;border:0;color:#fff;cursor:pointer;font-size:15px;opacity:.8;line-height:1;border-radius:8px;padding:3px 5px}
-      .iconbtn:hover{opacity:1}
-      .iconbtn.on{opacity:1;background:rgba(255,255,255,.18)}
+        border:1px solid var(--border);border-radius:22px;padding:14px 14px 16px;box-sizing:border-box;
+        box-shadow:var(--shadow);z-index:2147483647;transition:background .2s,color .2s,border-color .2s}
+      .wrap[data-theme="dark"]{--text:#f5f7fb;--muted:rgba(245,247,251,.62);
+        --panel:linear-gradient(160deg,rgba(28,32,42,.88),rgba(18,22,30,.78));
+        --border:rgba(255,255,255,.20);--field:rgba(255,255,255,.10);--field-border:rgba(255,255,255,.20);
+        --btn:rgba(255,255,255,.14);--btn-hover:rgba(255,255,255,.24);--out:rgba(255,255,255,.07);
+        --group:rgba(255,255,255,.045);--active:#8ab4ff;--active-bg:rgba(138,180,255,.20);--active-ring:rgba(138,180,255,.28);
+        --shadow:0 12px 40px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.16)}
+      .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px}
+      .head b{font-size:14px;letter-spacing:.2px;white-space:nowrap}
+      .head span{display:flex;gap:6px}
+      #meta{font-size:11px;color:var(--muted);margin:0 0 8px}
+      .iconbtn{background:none;border:1px solid transparent;color:var(--text);cursor:pointer;font-size:15px;opacity:.82;line-height:1;border-radius:8px;padding:3px 5px}
+      .iconbtn:hover{opacity:1;background:var(--btn)}
+      .iconbtn.on{opacity:1;background:var(--active-bg);border-color:var(--active);box-shadow:0 0 0 2px var(--active-ring)}
       .fold{display:none;margin-bottom:10px}
       .fold.open{display:block}
-      .fold label{font-size:12px;opacity:.9;display:block;margin:0 0 4px}
+      .group{border:1px solid var(--border);border-radius:14px;padding:10px;margin-bottom:10px;background:var(--group)}
+      .group:last-child{margin-bottom:2px}
+      .group-title{font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+      .fold label{font-size:12px;color:var(--muted);display:block;margin:0 0 4px}
       .fold input,.fold select{margin-bottom:10px}
-      .fold .row{margin-bottom:10px}
-      .fold .row:last-child{margin-bottom:2px}
+      .group .row:last-of-type{margin-bottom:0}
       .src{display:flex;gap:6px;margin-bottom:10px}
-      .src button{flex:1;font-size:15px;padding:7px 0;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:12px}
-      .src button.on{background:rgba(255,255,255,.24);border-color:rgba(255,255,255,.45)}
-      input,select{width:100%;box-sizing:border-box;background:rgba(255,255,255,.10);
-        border:1px solid rgba(255,255,255,.18);border-radius:10px;color:#fff;padding:8px;font-size:13px}
+      .src button{position:relative;flex:1;font-size:15px;padding:8px 0;background:var(--field);border:1px solid var(--field-border);border-radius:12px;color:var(--text)}
+      .src button.on{background:var(--active-bg);border-color:var(--active);box-shadow:0 0 0 2px var(--active-ring);font-weight:700}
+      .src button.on::after{content:"✓";position:absolute;top:3px;right:7px;font-size:11px;line-height:1;color:var(--active)}
+      input,select{width:100%;box-sizing:border-box;background:var(--field);
+        border:1px solid var(--field-border);border-radius:10px;color:var(--text);padding:8px;font-size:13px}
+      select option{color:#111;background:#fff}
       .row{display:flex;gap:8px;align-items:center;margin-bottom:8px}
       .row button{flex:1}
-      button{background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28);color:#fff;
+      button{background:var(--btn);border:1px solid var(--field-border);color:var(--text);
         border-radius:12px;padding:8px 12px;cursor:pointer;backdrop-filter:blur(6px);font-size:13px}
-      button:hover{background:rgba(255,255,255,.26)}
+      button:hover{background:var(--btn-hover)}
       button:disabled{opacity:.5;cursor:default}
-      #out{white-space:pre-wrap;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:10px;max-height:180px;overflow:auto;display:none;margin-bottom:6px}
-      #status{font-size:11px;opacity:.75;margin-top:4px}
+      #out{white-space:pre-wrap;background:var(--out);border:1px solid var(--field-border);border-radius:12px;padding:10px;max-height:180px;overflow:auto;display:none;margin-bottom:6px}
+      #status{font-size:11px;color:var(--muted);margin-top:4px}
       #hist{max-height:160px;overflow:auto}
-      .hitem{border-top:1px solid rgba(255,255,255,.14);padding:6px 4px;font-size:12px;cursor:pointer;border-radius:8px}
+      .hitem{border-top:1px solid var(--field-border);padding:6px 4px;font-size:12px;cursor:pointer;border-radius:8px}
       .hitem:first-child{border-top:0}
-      .hitem:hover{background:rgba(255,255,255,.08)}
-      .hitem .t{font-size:10px;opacity:.5}
+      .hitem:hover{background:var(--btn)}
+      .hitem .t{font-size:10px;color:var(--muted)}
     </style>
     <div class="wrap">
       <div class="head"><b>Dify Quick Access</b><span>
+        <button class="iconbtn" id="themebtn">🌙</button>
         <button class="iconbtn" id="langbtn">🌐</button>
         <button class="iconbtn" id="gear">⚙</button>
         <button class="iconbtn" id="histbtn">🕘</button></span></div>
       <div id="meta"></div>
       <div class="fold" id="settings">
-        <label data-i="host"></label><input id="host"/>
-        <label data-i="apiKey"></label><input id="apiKey" type="password" autocomplete="off"/>
-        <label data-i="mode"></label>
-        <select id="responseMode"><option value="streaming">streaming</option><option value="blocking">blocking</option></select>
-        <label data-i="user"></label><input id="userId"/>
-        <div class="row"><button id="save"></button><button id="test"></button></div>
-        <div class="row"><button id="imp"></button><button id="exp"></button></div>
-        <input type="file" id="impfile" accept="application/json" style="display:none"/>
+        <div class="group">
+          <div class="group-title" data-i="connection"></div>
+          <label data-i="host"></label><input id="host"/>
+          <label data-i="apiKey"></label><input id="apiKey" type="password" autocomplete="off"/>
+          <label data-i="mode"></label>
+          <select id="responseMode"><option value="streaming">streaming</option><option value="blocking">blocking</option></select>
+          <label data-i="user"></label><input id="userId"/>
+        </div>
+        <div class="group">
+          <div class="group-title" data-i="actions"></div>
+          <div class="row"><button id="save"></button><button id="test"></button></div>
+          <div class="row"><button id="imp"></button><button id="exp"></button></div>
+          <input type="file" id="impfile" accept="application/json" style="display:none"/>
+        </div>
       </div>
       <div class="src" id="srcbtns">
         <button data-src="selection" class="on" title="">✂️</button>
@@ -106,6 +132,22 @@
       <div class="fold" id="history"><div class="row"><button id="clearhist"></button></div><div id="hist"></div></div>
     </div>`;
   document.documentElement.appendChild(host);
+
+  function resolvedTheme() {
+    return theme || (systemDark.matches ? "dark" : "light");
+  }
+
+  function applyTheme() {
+    const resolved = resolvedTheme();
+    const wrap = root.querySelector(".wrap");
+    wrap.dataset.theme = resolved;
+    host.style.colorScheme = resolved;
+    const btn = $("#themebtn");
+    btn.textContent = resolved === "dark" ? "☀️" : "🌙";
+    const label = t(resolved === "dark" ? "lightTheme" : "darkTheme");
+    btn.title = label;
+    btn.setAttribute("aria-label", label);
+  }
 
   function applyLang() {
     root.querySelectorAll("[data-i]").forEach((el) => { el.textContent = t(el.dataset.i); });
@@ -121,6 +163,7 @@
     $("#imp").textContent = t("import"); $("#exp").textContent = t("export");
     $("#send").textContent = t("send"); $("#reset").textContent = t("newDialog"); $("#stop").textContent = t("stop");
     $("#clearhist").textContent = t("clearHistory");
+    applyTheme();
   }
 
   function xhr(url, headers, body, onChunk) {
@@ -320,6 +363,11 @@
       }
     } catch { $("#status").textContent = t("importErr"); }
   };
+  $("#themebtn").onclick = async () => {
+    theme = resolvedTheme() === "dark" ? "light" : "dark";
+    await chrome.storage.local.set({ theme });
+    applyTheme();
+  };
   $("#langbtn").onclick = async () => {
     lang = lang === "ru" ? "en" : "ru";
     await chrome.storage.local.set({ lang });
@@ -342,9 +390,14 @@
 
   (async () => {
     await migrateSettings();
-    const s = await chrome.storage.local.get({ lang: "" });
+    const s = await chrome.storage.local.get({ lang: "", theme: "" });
     if (s.lang) lang = s.lang;
+    theme = s.theme === "light" || s.theme === "dark" ? s.theme : "";
     applyLang();
     setMeta(t("selected") + ": " + t("sel"));
   })();
+
+  if (systemDark.addEventListener) {
+    systemDark.addEventListener("change", () => { if (!theme) applyTheme(); });
+  }
 })();

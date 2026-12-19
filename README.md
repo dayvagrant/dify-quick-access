@@ -11,6 +11,7 @@ A Manifest V3 Chrome extension that sends **selected text** or an **area screens
 - Stop button to cancel an active request
 - Per-dialog history with persisted `conversation_id`
 - Russian / English UI with automatic detection
+- Light and dark themes: follows the system by default, with a manual theme toggle
 - Settings import / export as JSON
 - Authorization header sent explicitly and reinforced through `declarativeNetRequest`
 - No credentials bundled and no telemetry
